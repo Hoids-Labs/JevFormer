@@ -1,5 +1,4 @@
 from datasets import load_dataset
-import pandas as pd
 
 ds = load_dataset("wikimedia/wikipedia", "20231101.en")
 
