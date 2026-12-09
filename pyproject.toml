@@ -10,11 +10,21 @@ dependencies = [
     "botocore>=1.44.18",
     "datasets<4.0.0",
     "python-dotenv>=1.2.4",
-    "requests>=2.34.2",
     "zstandard>=0.25.0",
+    "torch>=2.11.0",
+    "torchvision>=0.26.0",
 ]
+
+[tool.uv.sources]
+torch = { index = "pytorch" }
+torchvision = { index = "pytorch" }
+
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://download.pytorch.org/whl/cu132"
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
