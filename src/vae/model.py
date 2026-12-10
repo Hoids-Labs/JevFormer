@@ -1,12 +1,8 @@
-import torch
-from torch import Tensor
-import torch.nn as nn
-import torch.nn.functional as F
 from typing import Literal
 
-acc = torch.accelerator.current_accelerator()
-device = acc.type if acc is not None else "cpu"
-print(f"using {device} device")
+import torch
+import torch.nn.functional as F
+from torch import Tensor, nn
 
 
 class VAE(nn.Module):
@@ -16,8 +12,8 @@ class VAE(nn.Module):
         hidden_dim: int = 400,
         latent_dim: int = 20,
         likelihood_type: Literal["gaussian", "bernoulli"] = "gaussian",
-    ):
-        super(VAE, self).__init__()
+    ) -> None:
+        super().__init__()
         self.input_dim = input_dim
         self.hidden_dim = hidden_dim
         self.latent_dim = latent_dim
@@ -32,31 +28,30 @@ class VAE(nn.Module):
 
         # Decoder layers
         self.linear_dencode = nn.Linear(latent_dim, hidden_dim)  # first linear
-        
+
         self.linear_likelihood = nn.Linear(
             hidden_dim, input_dim
         )  # map to likelihood params
-        
-    def encode(self, x:Tensor):
+
+    def encode(self, x: Tensor) -> tuple[Tensor, Tensor]:
         h = F.relu(self.linear_encode(x))
         return self.linear_mu(h), self.linear_logvar(h)
-    
-    def decode(self, z:Tensor):
+
+    def decode(self, z: Tensor) -> Tensor:
         h = F.relu(self.linear_encode(z))
         if self.likelihood_type == "gaussian":
             return self.linear_likelihood(h)
-        elif self.likelihood_type == "bernoulli":
+        if self.likelihood_type == "bernoulli":
             return torch.sigmoid(self.linear_likelihood(h))
-        
-    def sample(self, mu: Tensor, logvar:Tensor):
+
+    def sample(self, mu: Tensor, logvar: Tensor) -> Tensor:
         """sample from guassian posterior of z with reparamatrization trick"""
         std = torch.exp(0.5 * logvar)
         eps = torch.rand_like(std)
         return mu + eps * std
-    
-    def forward(self, x: Tensor):
+
+    def forward(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         mu, logvar = self.encode(x)
         z = self.sample(mu, logvar)
         recon_x = self.decode(z)
         return recon_x, mu, logvar
-
