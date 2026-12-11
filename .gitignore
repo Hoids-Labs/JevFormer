@@ -3,4 +3,5 @@
 __pycache__/
 .ruff_cache
 
-data/cleaned_wikimedia/
+src/data/cleaned_wikimedia/
+checkpoints/
