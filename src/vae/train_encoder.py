@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import torch
 from torch.optim import Adam, Optimizer
 from torch.utils.data import DataLoader
@@ -10,32 +8,7 @@ from vae.data_loader import load_data, make_loader
 from vae.loss_function import LossFunction, default_loss
 from vae.model import VAE
 from vae.tokenizer import get_embeddings
-from vae.utils import _check_embeddings
-
-
-def _save_checkpoint(
-    checkpoint_path: Path,
-    epoch: int,
-    model: VAE,
-    optimizer: Optimizer,
-    history: list[dict[str, float]],
-) -> None:
-    model_config = {
-        "input_dim": model.input_dim,
-        "hidden_dim": model.hidden_dim,
-        "latent_dim": model.latent_dim,
-        "likelihood_type": model.likelihood_type,
-    }
-    torch.save(
-        {
-            "epoch": epoch,
-            "model_config": model_config,
-            "model_state_dict": model.state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "history": history,
-        },
-        checkpoint_path,
-    )
+from vae.utils import _check_embeddings, _resolve_run_dir, _save_checkpoint
 
 
 def _run_epoch(
@@ -104,15 +77,19 @@ def train(loss_fn: LossFunction = default_loss) -> list[dict[str, float]]:
     torch.manual_seed(train_config.seed)
     device = train_config.device
 
+    run_dir, ckpt_path = _resolve_run_dir(
+        train_config.checkpoint_dir, train_config.resume_from
+    )
+    print(f"[train] Saving checkpoints to: {run_dir}")
+
     model: VAE | None = None
     optimizer: Optimizer | None = None
     history: list[dict[str, float]] = []
     start_epoch = 1
 
-    if train_config.resume_from is not None:
-        checkpoint = torch.load(
-            train_config.resume_from, map_location=device, weights_only=False
-        )
+    if ckpt_path is not None:
+        print(f"[train] Resuming from checkpoint: {ckpt_path}")
+        checkpoint = torch.load(ckpt_path, map_location=device, weights_only=False)
         model = VAE(**checkpoint["model_config"]).to(device)
         model.load_state_dict(checkpoint["model_state_dict"])
         optimizer = Adam(model.parameters(), lr=train_config.lr)
@@ -122,7 +99,9 @@ def train(loss_fn: LossFunction = default_loss) -> list[dict[str, float]]:
 
     data = load_data()
     if "train" not in data:
-        raise KeyError("[train] Expected 'train' split in dataset returned by load_data()")
+        raise KeyError(
+            "[train] Expected 'train' split in dataset returned by load_data()"
+        )
 
     train_loader = make_loader(
         data["train"],
@@ -160,6 +139,13 @@ def train(loss_fn: LossFunction = default_loss) -> list[dict[str, float]]:
     if optimizer is None:
         optimizer = Adam(model.parameters(), lr=train_config.lr)
 
+    if start_epoch > train_config.epochs:
+        print(
+            f"[train] Checkpoint is already at epoch {start_epoch - 1} "
+            f"(target epochs={train_config.epochs}). Nothing to run."
+        )
+        return history
+
     for epoch in range(start_epoch, train_config.epochs + 1):
         model, optimizer, train_loss = _run_epoch(
             loader=train_loader,
@@ -190,14 +176,13 @@ def train(loss_fn: LossFunction = default_loss) -> list[dict[str, float]]:
 
         history.append(epoch_metrics)
 
-        if epoch % train_config.checkpoint_every_ep == 0 or epoch == train_config.epochs:
-            ckpt_path = train_config.checkpoint_dir / f"{train_config.checkpoint_name}_{epoch}.pt"
-            _save_checkpoint(
-                checkpoint_path=ckpt_path,
-                epoch=epoch,
-                model=model,
-                optimizer=optimizer,
-                history=history,
-            )
+        _save_checkpoint(
+            run_dir=run_dir,
+            epoch=epoch,
+            model=model,
+            optimizer=optimizer,
+            history=history,
+            checkpoint_every_epoch=train_config.checkpoint_every_epoch,
+        )
 
     return history

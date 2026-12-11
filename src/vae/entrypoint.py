@@ -44,9 +44,9 @@ def _parse_args() -> argparse.Namespace:
         help="Directory to save checkpoints",
     )
     parser.add_argument(
-        "--checkpoint-every-ep",
+        "--checkpoint-every-epoch",
         type=int,
-        default=train_config.checkpoint_every_ep,
+        default=train_config.checkpoint_every_epoch,
         help="Save checkpoint every N epochs",
     )
     parser.add_argument(
@@ -82,7 +82,7 @@ def _apply_cli_overrides(args: argparse.Namespace) -> None:
             "max_train_samples": args.max_train_samples,
             "max_val_samples": args.max_val_samples,
             "checkpoint_dir": args.checkpoint_dir,
-            "checkpoint_every_ep": args.checkpoint_every_ep,
+            "checkpoint_every_epoch": args.checkpoint_every_epoch,
             "resume_from": args.resume_from,
             "shuffle_train": not args.no_shuffle_train,
         }

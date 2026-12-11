@@ -9,6 +9,9 @@ acc = torch.accelerator.current_accelerator()
 device = acc.type if acc is not None else "cpu"
 print(f"using {device} device")
 
+ecoder_checkpoint_dir = Path(__file__).resolve().parent / "checkpoints" / "encoder"
+RUN_NUM = 1
+
 
 class DataConfig(BaseModel):
     DATA_DIR: Path
@@ -71,7 +74,7 @@ class EmbeddConfig(BaseModel):
 
 
 class TrainingConfig(BaseModel):
-    checkpoint_dir: Path
+    checkpoint_dir: Path = ecoder_checkpoint_dir
     checkpoint_name: str = "encode"
     epochs: int = Field(gt=0)
     batch_size: int = Field(gt=0)
@@ -84,7 +87,7 @@ class TrainingConfig(BaseModel):
     seed: int = Field(ge=0)
     max_train_samples: int | None = Field(default=None, gt=0)
     max_val_samples: int | None = Field(default=None, gt=0)
-    checkpoint_every_ep: int = Field(gt=0, default=1)
+    checkpoint_every_epoch: int | None = Field(default=None, gt=0)
     resume_from: Path | None = None
     shuffle_train: bool = True
 
@@ -98,9 +101,16 @@ class TrainingConfig(BaseModel):
     @field_validator("resume_from")
     @classmethod
     def validate_resume_from(cls, v: Path | None) -> Path | None:
-        if v is not None and not v.is_file():
-            raise ValueError(f"Checkpoint file not found: {v}")
-        return v
+        if v is None:
+            return None
+        v = v.resolve()
+        if v.is_file():
+            return v
+        if v.is_dir() and (v / "latest.pt").is_file():
+            return v / "latest.pt"
+        raise ValueError(
+            f"Checkpoint file or run directory with latest.pt not found: {v}"
+        )
 
 
 data_config = DataConfig(DATA_DIR=Path("data").resolve(), DATA_NAME="cleaned_wikimedia")
@@ -111,7 +121,6 @@ embed_config = EmbeddConfig(
     REQUEST_TIMEOUT=120,
 )
 train_config = TrainingConfig(
-    checkpoint_dir=Path(__file__).resolve().parent / "checkpoints",
     epochs=10,
     batch_size=32,
     lr=1e-3,
@@ -121,8 +130,10 @@ train_config = TrainingConfig(
     likelihood_type="gaussian",
     device=device,
     seed=42,
-    max_train_samples=10000,
-    max_val_samples=200,
+    max_train_samples=100,
+    max_val_samples=20,
+    checkpoint_every_epoch=1,
+    # resume_from=ecoder_checkpoint_dir / f"run_{RUN_NUM}"
 )
 
 
