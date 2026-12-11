@@ -1,10 +1,9 @@
-from typing import Literal
 from pathlib import Path
+from typing import Literal
 
 import requests
-from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
-
 import torch
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 acc = torch.accelerator.current_accelerator()
 device = acc.type if acc is not None else "cpu"
@@ -73,6 +72,7 @@ class EmbeddConfig(BaseModel):
 
 class TrainingConfig(BaseModel):
     checkpoint_dir: Path
+    checkpoint_name: str = "encode"
     epochs: int = Field(gt=0)
     batch_size: int = Field(gt=0)
     lr: float = Field(gt=0)
@@ -121,8 +121,8 @@ train_config = TrainingConfig(
     likelihood_type="gaussian",
     device=device,
     seed=42,
-    max_train_samples=1000,
-    max_val_samples=1000,
+    max_train_samples=10000,
+    max_val_samples=200,
 )
 
 

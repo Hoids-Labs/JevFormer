@@ -27,7 +27,7 @@ class VAE(nn.Module):
         )  # log variance of latent space
 
         # Decoder layers
-        self.linear_dencode = nn.Linear(latent_dim, hidden_dim)  # first linear
+        self.linear_decode = nn.Linear(latent_dim, hidden_dim)  # first linear
 
         self.linear_likelihood = nn.Linear(
             hidden_dim, input_dim
@@ -38,7 +38,7 @@ class VAE(nn.Module):
         return self.linear_mu(h), self.linear_logvar(h)
 
     def decode(self, z: Tensor) -> Tensor:
-        h = F.relu(self.linear_encode(z))
+        h = F.relu(self.linear_decode(z))
         if self.likelihood_type == "gaussian":
             return self.linear_likelihood(h)
         if self.likelihood_type == "bernoulli":

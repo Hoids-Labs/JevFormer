@@ -1,5 +1,6 @@
 import requests
-from config import embed_config
+
+from vae.config import embed_config
 
 
 def get_embeddings(texts: list[str]) -> list[list[float]]:

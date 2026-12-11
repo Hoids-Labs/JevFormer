@@ -1,5 +1,7 @@
 import torch
-from config import train_config
+
+from vae.config import train_config
+
 
 def _check_embeddings(
     texts: list[str],
