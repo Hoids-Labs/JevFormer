@@ -1,8 +1,8 @@
-from typing import Literal
-
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
+
+from vae.config import LikelihoodType
 
 
 class VAE(nn.Module):
@@ -11,7 +11,7 @@ class VAE(nn.Module):
         input_dim: int = 1024,
         hidden_dim: int = 400,
         latent_dim: int = 20,
-        likelihood_type: Literal["gaussian", "bernoulli"] = "gaussian",
+        likelihood_type: LikelihoodType = "gaussian",
     ) -> None:
         super().__init__()
         self.input_dim = input_dim
@@ -47,7 +47,7 @@ class VAE(nn.Module):
     def sample(self, mu: Tensor, logvar: Tensor) -> Tensor:
         """sample from guassian posterior of z with reparamatrization trick"""
         std = torch.exp(0.5 * logvar)
-        eps = torch.rand_like(std)
+        eps = torch.randn_like(std)
         return mu + eps * std
 
     def forward(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor]:

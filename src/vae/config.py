@@ -9,8 +9,12 @@ acc = torch.accelerator.current_accelerator()
 device = acc.type if acc is not None else "cpu"
 print(f"using {device} device")
 
-ecoder_checkpoint_dir = Path(__file__).resolve().parent / "checkpoints" / "encoder"
-RUN_NUM = 1
+encoder_checkpoint_dir = Path(__file__).resolve().parent / "checkpoints" / "encoder"
+RUN_NUM = 1  # for resuming training from this run
+
+# Literals
+LikelihoodType = Literal["gaussian", "bernoulli"]
+LossType = Literal["default", "cosine_anti_collapse", "kl_only"]
 
 
 class DataConfig(BaseModel):
@@ -74,7 +78,7 @@ class EmbeddConfig(BaseModel):
 
 
 class TrainingConfig(BaseModel):
-    checkpoint_dir: Path = ecoder_checkpoint_dir
+    checkpoint_dir: Path = encoder_checkpoint_dir
     checkpoint_name: str = "encode"
     epochs: int = Field(gt=0)
     batch_size: int = Field(gt=0)
@@ -82,7 +86,11 @@ class TrainingConfig(BaseModel):
     hidden_dim: int = Field(gt=0)
     latent_dim: int = Field(gt=0)
     beta: float = Field(ge=0)
-    likelihood_type: Literal["gaussian", "bernoulli"] = "gaussian"
+    likelihood_type: LikelihoodType = "gaussian"
+    loss_type: LossType = "cosine_anti_collapse"
+    cosine_weight: float = Field(default=0.5, ge=0.0)
+    diversity_weight: float = Field(default=0.05, ge=0.0)
+    free_bits: float = Field(default=0.0, ge=0.0)
     device: str = device
     seed: int = Field(ge=0)
     max_train_samples: int | None = Field(default=None, gt=0)
@@ -112,6 +120,32 @@ class TrainingConfig(BaseModel):
             f"Checkpoint file or run directory with latest.pt not found: {v}"
         )
 
+    @model_validator(mode="after")
+    def validate_loss_config(self) -> "TrainingConfig":
+        valid_losses: set[str] = {"default", "cosine_anti_collapse", "kl_only"}
+        if self.loss_type not in valid_losses:
+            raise ValueError(
+                f"Unsupported loss_type '{self.loss_type}'. Expected one of {sorted(valid_losses)}"
+            )
+
+        # Cosine similarity on embeddings is only defined for Gaussian reconstruction
+        if (
+            self.loss_type == "cosine_anti_collapse"
+            and self.likelihood_type != "gaussian"
+        ):
+            raise ValueError(
+                "loss_type='cosine_anti_collapse' requires likelihood_type='gaussian', "
+                f"got '{self.likelihood_type}'"
+            )
+
+        # Prevent accidental posterior collapse when prioritizing reconstruction
+        if self.loss_type == "cosine_anti_collapse" and self.beta > 1.0:
+            raise ValueError(
+                f"beta={self.beta} is too high for 'cosine_anti_collapse'; keep beta <= 1.0 to prioritize reconstruction"
+            )
+
+        return self
+
 
 data_config = DataConfig(DATA_DIR=Path("data").resolve(), DATA_NAME="cleaned_wikimedia")
 embed_config = EmbeddConfig(
@@ -133,7 +167,7 @@ train_config = TrainingConfig(
     max_train_samples=100,
     max_val_samples=20,
     checkpoint_every_epoch=1,
-    # resume_from=ecoder_checkpoint_dir / f"run_{RUN_NUM}"
+    # resume_from=encoder_checkpoint_dir / f"run_{RUN_NUM}"
 )
 
 

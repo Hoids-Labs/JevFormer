@@ -8,7 +8,12 @@ from vae.data_loader import load_data, make_loader
 from vae.loss_function import LossFunction, default_loss
 from vae.model import VAE
 from vae.tokenizer import get_embeddings
-from vae.utils import _check_embeddings, _resolve_run_dir, _save_checkpoint
+from vae.utils import (
+    _check_embeddings,
+    _plot_history,
+    _resolve_run_dir,
+    _save_checkpoint,
+)
 
 
 def _run_epoch(
@@ -27,7 +32,7 @@ def _run_epoch(
     phase = "Train" if training else "Validation"
     with tqdm(
         total=len(loader),
-        desc=f"{phase}|{epoch}/{train_config.epochs}",
+        desc=f"{phase}[{epoch}/{train_config.epochs}]",
         unit="batch",
         dynamic_ncols=True,
     ) as progress:
@@ -184,5 +189,9 @@ def train(loss_fn: LossFunction = default_loss) -> list[dict[str, float]]:
             history=history,
             checkpoint_every_epoch=train_config.checkpoint_every_epoch,
         )
+
+        _plot_history(history, run_dir / "loss.svg")
+
+    _plot_history(history, run_dir / "loss.svg")
 
     return history

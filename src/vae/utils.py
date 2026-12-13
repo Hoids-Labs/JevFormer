@@ -4,6 +4,7 @@ from pathlib import Path
 import torch
 
 from vae.config import train_config
+from vae.helpers.plotting import linegraph
 from vae.model import VAE
 
 
@@ -50,6 +51,9 @@ def _resolve_run_dir(
 
         raise FileNotFoundError(f"[train] Checkpoint path not found: {resolved}")
 
+    if not checkpoint_root.is_dir():
+        checkpoint_root.mkdir(parents=True, exist_ok=True)
+
     existing_nums: list[int] = []
     for entry in checkpoint_root.iterdir():
         if entry.is_dir():
@@ -90,3 +94,43 @@ def _save_checkpoint(
 
     if checkpoint_every_epoch is not None and epoch % checkpoint_every_epoch == 0:
         torch.save(payload, run_dir / f"{train_config.checkpoint_name}_{epoch}.pt")
+
+
+def _plot_history(
+    history: list[dict[str, float]],
+    out_path: Path,
+    *,
+    title: str = "Training Loss",
+    x_label: str = "Epoch",
+    y_label: str = "Loss",
+) -> Path:
+    """Render train/val loss curves from the training history dict list."""
+    if not history:
+        raise ValueError("history is empty — nothing to plot")
+
+    epochs = [h["epoch"] for h in history]
+    train_loss = [h["train_loss"] for h in history]
+
+    series: list[tuple[str, list[float], str]] = [
+        ("train", train_loss, "#e74c3c"),
+    ]
+    if "val_loss" in history[0]:
+        val_loss = [h["val_loss"] for h in history]
+        series.append(("val", val_loss, "#3498db"))
+
+    linegraph(
+        x=epochs,
+        series=[("train", train_loss, "#e74c3c"), ("val", val_loss, "#3498db")],
+        filename=out_path,
+        title="Training Loss",
+        x_label="Epoch",
+        y_label="Loss",
+        show_markers=True,
+        marker_labels=True,
+        marker_label_every=1,
+        marker_label_rotation=-90,  # vertical
+        marker_label_dx=0.0,
+        marker_label_dy=-8.0,
+    )
+
+    return out_path
