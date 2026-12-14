@@ -773,8 +773,8 @@ def stackedbarchart(
 if __name__ == "__main__":
     linegraph(
         series=[
-            ("train", [2.5 * 0.9**i for i in range(50)], "#e74c3c"),
-            ("val", [2.3 * 0.92**i for i in range(50)], "#3498db"),
+            ("train", [2.5 * 0.9**i for i in range(100)], "#e74c3c"),
+            ("val", [2.3 * 0.92**i for i in range(100)], "#3498db"),
         ],
         filename="loss.svg",
         title="Training Loss",
@@ -788,29 +788,29 @@ if __name__ == "__main__":
         marker_label_dy=-8.0,
     )
 
-    # barchart(
-    #     labels=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-    #     values=[12, 19, 8, 15, 22, 10, 5],
-    #     colors="#2ecc71",
-    #     filename="bar.svg",
-    #     title="Daily Sales",
-    #     x_label="Day",
-    #     y_label="Units",
-    #     show_values=True,
-    #     value_fmt="{:.0f}",
-    # )
+    barchart(
+        labels=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        values=[12, 19, 8, 15, 22, 10, 5],
+        colors="#2ecc71",
+        filename="bar.svg",
+        title="Daily Sales",
+        x_label="Day",
+        y_label="Units",
+        show_values=True,
+        value_fmt="{:.0f}",
+    )
 
-    # stackedbarchart(
-    #     labels=["Q1", "Q2", "Q3", "Q4"],
-    #     series=[
-    #         ("Product A", [30, 40, 35, 50], "#3498db"),
-    #         ("Product B", [20, 25, 30, 20], "#e67e22"),
-    #         ("Product C", [10, 15, 20, 25], "#9b59b6"),
-    #     ],
-    #     filename="stacked.svg",
-    #     title="Quarterly Revenue by Product",
-    #     x_label="Quarter",
-    #     y_label="Revenue ($k)",
-    #     show_totals=True,
-    #     legend_position="top-outside",
-    # )
+    stackedbarchart(
+        labels=["Q1", "Q2", "Q3", "Q4"],
+        series=[
+            ("Product A", [30, 40, 35, 50], "#3498db"),
+            ("Product B", [20, 25, 30, 20], "#e67e22"),
+            ("Product C", [10, 15, 20, 25], "#9b59b6"),
+        ],
+        filename="stacked.svg",
+        title="Quarterly Revenue by Product",
+        x_label="Quarter",
+        y_label="Revenue ($k)",
+        show_totals=True,
+        legend_position="top-outside",
+    )

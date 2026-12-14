@@ -66,7 +66,7 @@ def run(model: VAE, prompt: str) -> dict[str, torch.Tensor]:
 
 
 if __name__ == "__main__":
-    RUN_NUM = 3
+    RUN_NUM = 5
     cp_path = encoder_checkpoint_dir / f"run_{RUN_NUM}" / "latest.pt"
 
     if not cp_path.exists() or not cp_path.is_file():
@@ -83,6 +83,16 @@ if __name__ == "__main__":
         "The mitochondria is",
         "def fib(n):",
         "Paris is known for",
+        "2 + 2 equals",
+        "what is kinematics",
+        "Rain hammered against the tin roof while the old radio crackled with static from a distant station.",
+        "Honestly, I thought the movie was way too long, though the ending surprised me!",
+        '{"event": "user_signup", "status": 201, "region": "eu-west-1", "retries": 0}',
+        "SELECT user_id, COUNT(*) FROM orders WHERE created_at >= '2026-01-01' GROUP BY user_id;",
+        "Summarize the key trade-offs between eventual consistency and strong consistency in distributed databases.",
+        "La lluvia en Sevilla es una maravilla, pero hoy hace demasiado calor.",
+        "Error 504: Gateway Timeout at /api/v2/checkout (upstream 10.0.4.12:8080 after 3000ms)",
+        "42",
     ]
     xs = torch.as_tensor(get_embeddings(prompts), device=device, dtype=torch.float32)
     with torch.no_grad():

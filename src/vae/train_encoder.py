@@ -37,11 +37,19 @@ def _run_epoch(
         dynamic_ncols=True,
     ) as progress:
         for batch in loader:
-            texts = batch["text"]
-            raw_embeds = get_embeddings(texts)
-            _check_embeddings(texts, raw_embeds, input_dim=model.input_dim)
-
-            embeds = torch.as_tensor(raw_embeds, device=device, dtype=torch.float32)
+            if "embeddings" in batch:
+                # Precomputed path: Directly move to GPU
+                embeds = batch["embeddings"].to(device, dtype=torch.float32)
+                if embeds.shape[-1] != model.input_dim:
+                    raise ValueError(
+                        f"Embedding dim {embeds.shape[-1]} != model input_dim {model.input_dim}"
+                    )
+            else:
+                # Fallback path: Compute on the fly (Raw text)
+                texts = batch["text"]
+                raw_embeds = get_embeddings(texts)
+                _check_embeddings(texts, raw_embeds, input_dim=model.input_dim)
+                embeds = torch.as_tensor(raw_embeds, device=device, dtype=torch.float32)
 
             if training and optimizer is None:
                 optimizer = Adam(model.parameters(), lr=train_config.lr)
@@ -130,9 +138,12 @@ def train(loss_fn: LossFunction = default_loss) -> list[dict[str, float]]:
     if model is None:
         # Infer input_dim from the first batch if not resuming from a checkpoint
         first_batch = next(iter(train_loader))
-        first_embeds = get_embeddings(first_batch["text"])
-        inferred_input_dim = len(first_embeds[0])
-        _check_embeddings(first_batch["text"], first_embeds, inferred_input_dim)
+        if "embeddings" in first_batch:
+            inferred_input_dim = first_batch["embeddings"].shape[-1]
+        else:
+            first_embeds = get_embeddings(first_batch["text"])
+            inferred_input_dim = len(first_embeds[0])
+            _check_embeddings(first_batch["text"], first_embeds, inferred_input_dim)
 
         model = VAE(
             input_dim=inferred_input_dim,
