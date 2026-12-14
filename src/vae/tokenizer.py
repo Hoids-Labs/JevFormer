@@ -1,4 +1,5 @@
 import requests
+from tqdm import tqdm
 
 from vae.config import embed_config
 
@@ -7,7 +8,12 @@ def get_embeddings(texts: list[str]) -> list[list[float]]:
     if not texts:
         return []
     embeddings: list[list[float]] = []
-    for start in range(0, len(texts), embed_config.BATCH_SIZE):
+    for start in tqdm(
+        range(0, len(texts), embed_config.BATCH_SIZE),
+        desc="Embedding",
+        unit="batch",
+        leave=False,
+    ):
         batch = texts[start : start + embed_config.BATCH_SIZE]
         payload: dict[str, str | list[str]] = {
             "model": embed_config.MODEL,

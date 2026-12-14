@@ -151,7 +151,7 @@ data_config = DataConfig(DATA_DIR=Path("data").resolve(), DATA_NAME="cleaned_wik
 embed_config = EmbeddConfig(
     OLLAMA_URL="http://localhost:11434/",
     MODEL="mxbai-embed-large:latest",
-    BATCH_SIZE=256,
+    BATCH_SIZE=128,
     REQUEST_TIMEOUT=120,
 )
 train_config = TrainingConfig(
