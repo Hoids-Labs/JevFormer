@@ -28,10 +28,19 @@ class VAE(nn.Module):
 
         # Decoder layers
         self.linear_decode = nn.Linear(latent_dim, hidden_dim)  # first linear
-
         self.linear_likelihood = nn.Linear(
             hidden_dim, input_dim
         )  # map to likelihood params
+
+        # 1. Standardize inputs: store statistics as buffers
+        self.register_buffer("x_mean", torch.zeros(input_dim))
+        self.register_buffer("x_std", torch.ones(input_dim))
+
+    def normalize(self, x: Tensor) -> Tensor:
+        return (x - self.x_mean) / self.x_std
+
+    def denormalize(self, x: Tensor) -> Tensor:
+        return x * self.x_std + self.x_mean
 
     def encode(self, x: Tensor) -> tuple[Tensor, Tensor]:
         h = F.relu(self.linear_encode(x))
@@ -43,6 +52,7 @@ class VAE(nn.Module):
             return self.linear_likelihood(h)
         if self.likelihood_type == "bernoulli":
             return torch.sigmoid(self.linear_likelihood(h))
+        raise ValueError(f"Unknown likelihood_type: {self.likelihood_type}")
 
     def sample(self, mu: Tensor, logvar: Tensor) -> Tensor:
         """sample from guassian posterior of z with reparamatrization trick"""

@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field, computed_field, field_validator, model_va
 
 acc = torch.accelerator.current_accelerator()
 device = acc.type if acc is not None else "cpu"
-print(f"using {device} device")
 
 encoder_checkpoint_dir = Path(__file__).resolve().parent / "checkpoints" / "encoder"
 RUN_NUM = 1  # for resuming training from this run

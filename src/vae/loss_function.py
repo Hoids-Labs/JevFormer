@@ -7,7 +7,7 @@ from torch import Tensor
 from vae.config import LikelihoodType, train_config
 from vae.model import VAE
 
-LossFunction = Callable[[VAE, Tensor, Tensor, Tensor, Tensor], Tensor]
+LossFunction = Callable[[VAE, Tensor, Tensor, Tensor, Tensor, float], Tensor]
 
 
 def loss_function(
@@ -36,6 +36,7 @@ def default_loss(
     x: Tensor,
     mu: Tensor,
     log_var: Tensor,
+    beta: float = 1.0,  # 3. Accept beta from training loop
 ) -> Tensor:
     if train_config.loss_type == "default":
         return compute_vae_loss(
@@ -45,10 +46,10 @@ def default_loss(
             mu=mu,
             log_var=log_var,
             likelihood_type=train_config.likelihood_type,
-            beta=train_config.beta,
+            beta=beta,
             cosine_weight=0.0,
             diversity_weight=0.0,
-            free_bits=0.0,
+            free_bits=0.0,  # 2. Disabled diversity
         )
     if train_config.loss_type == "cosine_anti_collapse":
         return compute_vae_loss(
@@ -58,9 +59,9 @@ def default_loss(
             mu=mu,
             log_var=log_var,
             likelihood_type=train_config.likelihood_type,
-            beta=train_config.beta,
+            beta=beta,
             cosine_weight=train_config.cosine_weight,
-            diversity_weight=train_config.diversity_weight,
+            diversity_weight=0.0,  # 2. Disabled diversity
             free_bits=train_config.free_bits,
         )
     if train_config.loss_type == "kl_only":
@@ -68,7 +69,7 @@ def default_loss(
         kld = -0.5 * torch.sum(
             1.0 + log_var_clamped - mu.pow(2) - log_var_clamped.exp()
         )
-        return train_config.beta * kld
+        return beta * kld
 
     raise ValueError(f"Unsupported loss_type: {train_config.loss_type}")
 
@@ -91,7 +92,7 @@ def compute_vae_loss(
     likelihood_type: LikelihoodType = "gaussian",
     beta: float = 1.0,
     cosine_weight: float = 0.5,
-    diversity_weight: float = 0.05,
+    diversity_weight: float = 0.0,  # 2. Default to 0.0
     free_bits: float = 0.0,
 ) -> Tensor:
     # 1. Primary reconstruction loss
