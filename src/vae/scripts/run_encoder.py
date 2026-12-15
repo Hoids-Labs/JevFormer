@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import torch
+import torch.nn.functional as F
 from torchinfo import summary  # noqa: F401
 
 from vae.config import device, encoder_checkpoint_dir
@@ -64,6 +65,53 @@ def run(model: VAE, prompt: str) -> str:
     )
 
 
+def eval_retrieval(model: VAE, prompts: list[str], device: str) -> None:
+    """
+    Evaluates the model's ability to retrieve the original prompt embedding
+    from the decoded latent representation (mu).
+    """
+    print("\n" + "=" * 65)
+    print("Running Retrieval Evaluation...")
+
+    raw_embeds = get_embeddings(prompts)
+    xs = torch.as_tensor(raw_embeds, device=device, dtype=torch.float32)
+    xs_norm = model.normalize(xs)
+
+    with torch.no_grad():
+        mu, _ = model.encode(xs_norm)
+        recon_norm = model.decode(mu)
+        recon = model.denormalize(recon_norm)
+
+    # Compute pairwise cosine similarity: (N, N)
+    # sims[i, j] is the similarity between the reconstruction of prompt i and the raw embedding of prompt j
+    sims = F.cosine_similarity(
+        recon.unsqueeze(1),  # (N, 1, D)
+        xs.unsqueeze(0),  # (1, N, D)
+        dim=-1,
+    )
+
+    N = len(prompts)
+    targets = torch.arange(N, device=device)
+
+    # Top-1 Accuracy
+    top1_correct = (sims.argmax(dim=1) == targets).float().mean().item()
+
+    # Top-5 Accuracy
+    k = min(5, N)
+    _, topk_indices = sims.topk(k, dim=1)
+    topk_correct = (
+        (topk_indices == targets.unsqueeze(1)).any(dim=1).float().mean().item()
+    )
+
+    chance_level = 1.0 / N
+
+    print(f"Number of prompts: {N}")
+    print(f"Chance level (Top-1): {chance_level:.4f} ({chance_level * 100:.2f}%)")
+    print(f"Top-1 Accuracy: {top1_correct:.4f} ({top1_correct * 100:.2f}%)")
+    print(f"Top-5 Accuracy: {topk_correct:.4f} ({topk_correct * 100:.2f}%)")
+    print("=" * 65 + "\n")
+
+
 if __name__ == "__main__":
     RUN_NUM = input("Enter RUN_NUM: ")
     cp_path = encoder_checkpoint_dir / f"run_{RUN_NUM}" / "latest.pt"
@@ -80,6 +128,7 @@ if __name__ == "__main__":
     print(65 * "=")
     # res: dict[str, str] = run(model, prompt="Capital of France is")
     # print(res)
+
     prompts = [
         "The capital of France is",
         "The mitochondria is",
@@ -179,15 +228,17 @@ if __name__ == "__main__":
         "Summarize the plot and themes of Gabriel García Márquez's 'One Hundred Years of Solitude'.",
     ]
 
+    # 1. Run the new Retrieval Evaluation
+    eval_retrieval(model, prompts, device)
+
+    # 2. Run the Latent Spread Diagnostics
     xs = torch.as_tensor(get_embeddings(prompts), device=device, dtype=torch.float32)
 
-    # Standardize inputs using the training statistics stored in the model buffers
-    xs_norm = model.normalize(xs)
-
+    xs_norm = model.normalize(xs)  # Standardize inputs
     with torch.no_grad():
         mu, log_var = model.encode(xs_norm)
 
-    # Compute per-dimension std across the 100 prompts, then average across dimensions
+    # Compute per-dimension std across prompts, then average across dimensions
     mu_spread = mu.std(dim=0).mean().item()
     input_spread = xs_norm.std(dim=0).mean().item()
 
