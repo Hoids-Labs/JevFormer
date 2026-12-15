@@ -5,4 +5,5 @@ __pycache__/
 
 src/data/cleaned_wikimedia/
 checkpoints/
-src/data/precomputed_embeds
+src/data/precomputed_embeds*
+pairs/
