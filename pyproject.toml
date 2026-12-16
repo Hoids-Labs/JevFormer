@@ -11,6 +11,7 @@ dependencies = [
     "torchvision>=0.26.0",
     "pydantic>=2.14.4",
     "torchinfo>=1.8.0",
+    "transformers>=5.27.1",
 ]
 
 [tool.uv.sources]

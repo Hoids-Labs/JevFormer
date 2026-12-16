@@ -138,7 +138,7 @@ def train(
     """
     torch.manual_seed(cfg.seed)
     gen = torch.Generator().manual_seed(cfg.seed)
-    device = resolve_device(cfg.device)
+    device = resolve_device()
 
     train_c = to_chunks(train_x, cfg.seq_len)
     val_c = to_chunks(val_x, cfg.seq_len)

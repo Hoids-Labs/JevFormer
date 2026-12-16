@@ -7,9 +7,7 @@ import torch
 from pydantic import BaseModel, Field, model_validator
 
 
-def resolve_device(device: str | None) -> torch.device:
-    if device:
-        return torch.device(device)
+def resolve_device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 

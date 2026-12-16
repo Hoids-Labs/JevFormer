@@ -1,0 +1,6 @@
+[submodule "vec2text-minimal"]
+	path = vec2text-minimal
+	url = https://github.com/Hoids-Labs/vec2text-minimal.git
+[submodule "vec2text_minimal"]
+	path = vec2text_minimal
+	url = https://github.com/Hoids-Labs/vec2text_minimal.git
