@@ -98,8 +98,19 @@ class ParallelDecisionModel(nn.Module):
             "logit_scale", torch.tensor(d_model**-0.5), persistent=False
         )
 
+        self.mask_embedding = nn.Parameter(torch.randn(d_model) * 0.02)
+
+        self.slot_proj = nn.Linear(in_dim, d_model)
+        nn.init.zeros_(self.slot_proj.weight)
+        nn.init.zeros_(self.slot_proj.bias)
+
     def forward(
-        self, emb: torch.Tensor, latent: torch.Tensor | None = None
+        self,
+        emb: torch.Tensor,
+        latent: torch.Tensor | None = None,
+        target_ids: torch.Tensor
+        | None = None,  # [B, L] ground truth, IGNORE_INDEX on padding
+        masked: torch.Tensor | None = None,  # [B, L] bool, True = hide this position
     ) -> torch.Tensor:
         B = emb.size(0)
         if latent is None and self.training and self.decisions.latent_dim > 0:
@@ -107,12 +118,35 @@ class ParallelDecisionModel(nn.Module):
 
         prefix = self.conditioner(emb)  # [B, P, d]
         decisions = self.decisions(B, latent=latent)  # [B, L, d]
-        x = torch.cat([prefix, decisions], dim=1)  # [B, P+L, d]
-        mask = torch.ones(x.shape[:2], dtype=torch.long, device=x.device)
+        attn = torch.ones(
+            B, prefix.size(1) + decisions.size(1), dtype=torch.long, device=emb.device
+        )
+        cond = self.slot_proj(emb).unsqueeze(
+            1
+        )  # [B, 1, d], broadcast to every decision slot
+        decisions = decisions + cond
 
-        hidden = self.encoder(inputs_embeds=x, attention_mask=mask).last_hidden_state
+        if target_ids is not None:
+            if masked is None:
+                raise ValueError("masked must be provided together with target_ids")
+            valid = target_ids != IGNORE_INDEX
+            ids = target_ids.clamp(min=0)
+            visible = self.encoder.get_input_embeddings()(
+                ids
+            ) + self.decisions.positions.weight.unsqueeze(0)
+            hidden_slots = (
+                decisions + self.mask_embedding
+            )  # learned token for hidden positions
+            decisions = torch.where(masked.unsqueeze(-1), hidden_slots, visible)
+            attn[:, prefix.size(1) :] = (
+                valid.long()
+            )  # padded decision slots are ignored
+            visible = visible + cond
+
+        x = torch.cat([prefix, decisions], dim=1)
+        hidden = self.encoder(inputs_embeds=x, attention_mask=attn).last_hidden_state
         hidden = hidden[:, prefix.size(1) :] * self.logit_scale.to(hidden.dtype)
-        return self.vocab_head(hidden)  # [B, L, V]
+        return self.vocab_head(hidden)
 
 
 def token_cross_entropy(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
@@ -145,8 +179,12 @@ def build_model(cfg: DecisionModelConfig = decision_config) -> ParallelDecisionM
 
 def main():
     """Smoke test with real GTR-T5 weights. Use this to check memory before training."""
+    from torchinfo import summary
+
     device = torch.device(DEVICE)
     model = build_model().to(device).train()
+
+    summary(model)
 
     B = 2  # start small for testing
     emb = torch.randn(B, T5_EMBED_DIM, device=device)

@@ -43,19 +43,23 @@ prompt = """While he is best known for his streaming career, Lengyel initially g
 prompts = [s.strip() for s in re.split(r"[,.]", prompt) if s.strip()]
 
 toks = tokenizer(
-    # [prompt],
     prompts,
+    padding=True,  # ← pad shorter sequences to the longest in the batch
+    truncation=True,  # ← optional: cap at a max length
+    max_length=512,  # ← only needed if some fragments might exceed model limit
     return_tensors="pt",
 ).to(device)
 # print(toks)
 
-for tok in toks:
-    with torch.no_grad():
-        hidden = encoder(**tok).last_hidden_state
-        # Pool: mean over token dimension → [1, 768]
-        embedding = hidden.mean(dim=1)  # or use the EOS position
+with torch.no_grad():
+    hidden = encoder(**toks).last_hidden_state  # [batch, seq, 768]
 
-    recon = invert_embeddings(embedding, corrector=corrector, num_steps=20)
-    print(recon)
+attn = toks["attention_mask"].unsqueeze(-1)  # [batch, seq, 1]
+embeddings = (hidden * attn).sum(dim=1) / attn.sum(dim=1)  # [batch, 768]
+
+for i, emb in enumerate(embeddings):
+    recon = invert_embeddings(emb.unsqueeze(0), corrector=corrector, num_steps=20)
+    print(prompts[i])
+    print(recon[0].strip())
 
 # cosin_sim = torch.utils.

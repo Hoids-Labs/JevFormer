@@ -51,8 +51,8 @@ def test_exact_resume_matches_uninterrupted_run(tmp_path):
     for _ in range(2):
         _step(model2, opt2, sched2)
 
-    for k in reference.items():
-        assert torch.equal(reference[k], model2.state_dict()[k]), k
+    for name, ref in reference.items():
+        assert torch.equal(ref, model2.state_dict()[name]), name
 
 
 def test_latest_step_and_best_files_written(tmp_path):

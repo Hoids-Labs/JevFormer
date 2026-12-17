@@ -2,6 +2,7 @@ import torch
 from transformers import T5Config, T5EncoderModel
 
 from decision_model.data import IGNORE_INDEX
+from decision_model.masking import sample_mask
 from decision_model.model import ParallelDecisionModel, token_cross_entropy
 
 VOCAB = 100
@@ -105,3 +106,30 @@ def test_shared_latent_is_per_sample_and_deterministic_in_eval():
     a = model(emb, latent=z1)
     assert torch.equal(model(emb, latent=z1), a)
     assert not torch.allclose(a, model(emb, latent=z2))
+
+
+def test_hidden_position_cannot_see_its_own_target():
+    model = tiny_model().eval()
+    emb = torch.randn(2, IN)
+    labels = torch.randint(1, VOCAB, (2, L))
+    masked = sample_mask(labels, 0.5)
+
+    a = model(emb, target_ids=labels, masked=masked)
+    changed = labels.clone()
+    changed[masked] = (changed[masked] + 1) % VOCAB  # alter only the hidden answers
+    b = model(emb, target_ids=changed, masked=masked)
+    assert torch.equal(a[masked], b[masked])
+
+
+def test_visible_tokens_influence_hidden_predictions():
+    model = tiny_model().eval()
+    emb = torch.randn(1, IN)
+    labels = torch.randint(1, VOCAB, (1, L))
+    masked = torch.zeros(1, L, dtype=torch.bool)
+    masked[0, 0] = True  # only position 0 is hidden; everything else is visible
+
+    a = model(emb, target_ids=labels, masked=masked)
+    changed = labels.clone()
+    changed[0, -1] = (changed[0, -1] + 1) % VOCAB  # alter a visible token
+    b = model(emb, target_ids=changed, masked=masked)
+    assert not torch.allclose(a[0, 0], b[0, 0])

@@ -77,9 +77,40 @@ class TeacherConfig(BaseModel):
     num_steps: int = Field(default=20, gt=0)
 
 
+class CurriculumConfig(BaseModel):
+    stages: list[float] = Field(
+        default_factory=lambda: [0.10, 0.25, 0.50, 0.75, 0.95, 1.0]
+    )
+    advance_threshold: float = Field(
+        default=0.80, gt=0.0, le=1.0
+    )  # masked-token accuracy
+    max_steps_per_stage: int = Field(
+        default=5000, gt=0
+    )  # backstop against getting stuck
+
+
+class TrainConfig(BaseModel):
+    seed: int = 42
+    batch_size: int = Field(default=2, gt=0)
+    grad_accum_steps: int = Field(default=8, gt=0)  # effective batch = 16
+    lr: float = Field(default=1e-4, gt=0)
+    weight_decay: float = Field(default=0.01, ge=0)
+    warmup_steps: int = Field(default=500, ge=0)  # linear warmup, then constant
+    max_optimizer_steps: int = Field(default=100_000, gt=0)
+    max_grad_norm: float = Field(default=1.0, gt=0)
+    amp: bool = True  # fp16 autocast, CUDA only
+    log_every: int = Field(default=50, gt=0)
+    eval_every: int = Field(default=500, gt=0)
+    eval_samples: int = Field(default=256, gt=0)  # fixed validation subset
+    eval_seed: int = 1234  # fixes validation masks across evals
+    amp_dtype: str = Field(default="bf16", pattern="^(bf16|fp16)$")
+
+
 data_config = DataConfig(DATA_DIR=Path("data").resolve(), DATA_NAME="cleaned_wikimedia")
 split_config = SplitConfig()
 checkpoint_config = CheckpointConfig()
 repro_config = ReproConfig()
 decision_config = DecisionModelConfig()
 teacher_config = TeacherConfig()
+curriculum_config = CurriculumConfig()
+train_config = TrainConfig()
