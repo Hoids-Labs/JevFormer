@@ -3,7 +3,7 @@ from __future__ import annotations
 import torch
 from transformers import T5EncoderModel, T5TokenizerFast
 
-from embed2text.config import DEVICE, T5_MAX_LENGTH, T5_MODEL, T5_POOLING
+from decision_model.config import DEVICE, T5_MAX_LENGTH, T5_MODEL, T5_POOLING
 
 
 class T5Embedder:
