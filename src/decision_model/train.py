@@ -42,10 +42,10 @@ class LoopState:
     epoch: int = 0
     batch_in_epoch: int = 0
     global_step: int = 0
-    best: tuple[int, float] = (
-        -1,
+    best: tuple[float, float] = (
         -1.0,
-    )  # (stage, val masked-token accuracy); higher is better
+        -1.0,
+    )  # (ratio, val masked-token accuracy); higher ratio wins, then accuracy # (stage, val masked-token accuracy); higher is better
 
 
 def autocast(device: torch.device, enabled: bool):
@@ -150,7 +150,6 @@ def train(resume_path: str | None = None) -> None:
     scheduler = torch.optim.lr_scheduler.LambdaLR(
         optimizer, lr_lambda(cfg.warmup_steps)
     )
-    # scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
     scaler = torch.amp.GradScaler(
         device.type, enabled=use_amp and cfg.amp_dtype == "fp16"
     )
@@ -173,11 +172,14 @@ def train(resume_path: str | None = None) -> None:
             best=tuple(ckpt["best"]),
         )
         print(
-            f"resumed from {resume_path} at step {st.global_step}, stage {curriculum.stage}"
+            f"resumed from {resume_path} at step {st.global_step}, "
+            f"ratio {curriculum.ratio:.3f}"
         )
 
     accum = cfg.grad_accum_steps
     run_loss, run_count = 0.0, 0
+
+    micro_losses: list[float] = []
 
     while st.global_step < cfg.max_optimizer_steps:
         batches = epoch_batches(len(train_ds), st.epoch, cfg.batch_size, cfg.seed)
@@ -197,15 +199,16 @@ def train(resume_path: str | None = None) -> None:
                 )
                 loss = token_cross_entropy(logits, targets.to(device))
 
-                if not torch.isfinite(loss):
-                    raise RuntimeError(
-                        f"Non-finite loss at step {st.global_step}, batch {st.batch_in_epoch}. "
-                        "Check AMP dtype and inputs."
-                    )
+            if not torch.isfinite(loss):
+                raise RuntimeError(
+                    f"Non-finite loss at step {st.global_step}, batch {st.batch_in_epoch}. Check AMP dtype and inputs."
+                )
 
             scaler.scale(loss / accum).backward()
-            run_loss += loss.item()
+            l = loss.item()
+            run_loss += l
             run_count += 1
+            micro_losses.append(l)
             st.batch_in_epoch += 1
 
             at_boundary = st.batch_in_epoch % accum == 0 or st.batch_in_epoch == len(
@@ -221,12 +224,19 @@ def train(resume_path: str | None = None) -> None:
             optimizer.zero_grad(set_to_none=True)
             scheduler.step()
             st.global_step += 1
-            curriculum.step()
+
+            step_loss = sum(micro_losses) / len(micro_losses)
+            micro_losses.clear()
+            event = curriculum.update(step_loss)
+            if event is not None:
+                print(
+                    f"[curriculum] step {st.global_step} | {event} -> "
+                    f"ratio {curriculum.ratio:.3f}"
+                )
 
             if st.global_step % cfg.log_every == 0:
                 print(
-                    f"step {st.global_step} | stage {curriculum.stage} "
-                    f"ratio {curriculum.current_ratio:.2f} | "
+                    f"step {st.global_step} | ratio {curriculum.ratio:.3f} | "
                     f"loss {run_loss / run_count:.4f} | "
                     f"lr {scheduler.get_last_lr()[0]:.2e}"
                 )
@@ -234,17 +244,15 @@ def train(resume_path: str | None = None) -> None:
 
             is_best = False
             if st.global_step % cfg.eval_every == 0:
-                stage_at_eval = curriculum.stage
-                acc = evaluate(model, val_ds, curriculum.current_ratio, device, use_amp)
-                record = (stage_at_eval, acc)
+                ratio_at_eval = curriculum.ratio
+                acc = evaluate(model, val_ds, ratio_at_eval, device, use_amp)
+                record = (ratio_at_eval, acc)
                 if record > st.best:
                     st.best = record
                     is_best = True
-                advanced = curriculum.maybe_advance(acc)
                 print(
-                    f"[eval] step {st.global_step} | stage {stage_at_eval} | "
+                    f"[eval] step {st.global_step} | ratio {ratio_at_eval:.3f} | "
                     f"masked acc {acc:.4f} | best {st.best[1]:.4f}"
-                    + (f" | advanced to stage {curriculum.stage}" if advanced else "")
                 )
 
             if is_best or st.global_step % checkpoint_config.save_every_steps == 0:

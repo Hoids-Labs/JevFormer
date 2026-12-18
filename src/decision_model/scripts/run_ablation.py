@@ -29,7 +29,9 @@ _, val_ds = make_train_val(
 
 model = build_model().to(device)
 ckpt = CheckpointManager().load(
-    "checkpoints/phase1_baseline/best.pt", map_location=device, restore_rng=False
+    "decision_model/checkpoints/phase1_baseline/best.pt",
+    map_location=device,
+    restore_rng=False,
 )
 model.load_state_dict(ckpt["model"])
 

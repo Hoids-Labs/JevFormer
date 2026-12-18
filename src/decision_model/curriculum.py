@@ -1,68 +1,106 @@
-"""Progressive masking curriculum gated on validation masked-token accuracy."""
+"""Adaptive masking curriculum driven by training-loss plateaus and regressions."""
 
 from __future__ import annotations
-
-from dataclasses import dataclass
 
 import torch
 
 
-@dataclass
 class Curriculum:
-    stages: list[float]
-    advance_threshold: float
-    max_steps_per_stage: int
-    stage: int = 0
-    steps_in_stage: int = 0
+    def __init__(
+        self,
+        *,
+        min_ratio: float,
+        max_ratio: float,
+        initial_ratio: float,
+        step_size: float,
+        window: int,
+        plateau_rel: float,
+        plateau_patience: int,
+        regress_rel: float,
+    ):
+        if not 0.0 < min_ratio <= max_ratio <= 1.0:
+            raise ValueError(
+                f"need 0 < min_ratio <= max_ratio <= 1, got {min_ratio}, {max_ratio}"
+            )
+        if not min_ratio <= initial_ratio <= max_ratio:
+            raise ValueError("initial_ratio must lie within [min_ratio, max_ratio]")
+        if step_size <= 0:
+            raise ValueError("step_size must be positive")
 
-    def __post_init__(self):
-        if not self.stages:
-            raise ValueError("stages must not be empty")
-        if any(not 0.0 < s <= 1.0 for s in self.stages):
-            raise ValueError(f"stage ratios must be in (0, 1], got {self.stages}")
-        if any(b <= a for a, b in zip(self.stages, self.stages[1:])):
-            raise ValueError(f"stages must be strictly increasing, got {self.stages}")
-        if self.stages[-1] != 1.0:
-            raise ValueError("final stage must be 1.0 (full masking)")
-        if not 0.0 < self.advance_threshold <= 1.0:
-            raise ValueError("advance_threshold must be in (0, 1]")
-        if not 0 <= self.stage < len(self.stages):
-            raise ValueError(f"stage index {self.stage} out of range")
+        self.min_ratio = min_ratio
+        self.max_ratio = max_ratio
+        self.step_size = step_size
+        self.window = window
+        self.plateau_rel = plateau_rel
+        self.plateau_patience = plateau_patience
+        self.regress_rel = regress_rel
 
-    @property
-    def current_ratio(self) -> float:
-        return self.stages[self.stage]
+        self.ratio = float(initial_ratio)
+        self._reset_window_state()
 
-    @property
-    def is_final(self) -> bool:
-        return self.stage == len(self.stages) - 1
+    def _reset_window_state(self) -> None:
+        """Called after every ratio change: losses at a new difficulty are not comparable to old ones."""
+        self.losses: list[float] = []
+        self.prev_mean: float | None = None
+        self.baseline: float | None = None  # best window mean seen at this ratio
+        self.plateau_count = 0
 
     def sample_ratios(self, batch_size: int) -> torch.Tensor:
-        """Each example draws uniformly from the stages reached so far, so earlier
-        difficulty levels keep appearing after the curriculum advances."""
-        reached = torch.tensor(self.stages[: self.stage + 1], dtype=torch.float64)
-        choice = torch.randint(len(reached), (batch_size,))
-        return reached[choice]
+        """Per-example ratios uniform in [min_ratio, current ratio]. Earlier difficulties stay in the mix."""
+        return self.min_ratio + (self.ratio - self.min_ratio) * torch.rand(batch_size)
 
-    def step(self) -> None:
-        self.steps_in_stage += 1
+    def update(self, loss: float) -> str | None:
+        """Call once per optimizer step with that step's mean loss.
+        Returns "up", "down", or None when the ratio changed or did not."""
+        self.losses.append(float(loss))
+        if len(self.losses) < self.window:
+            return None
 
-    def maybe_advance(self, val_acc: float) -> bool:
-        """Call at evaluation time. Advances on threshold, or on the step cap as a backstop."""
-        if self.is_final:
-            return False
-        if (
-            val_acc >= self.advance_threshold
-            or self.steps_in_stage >= self.max_steps_per_stage
+        mean = sum(self.losses) / len(self.losses)
+        self.losses = []
+
+        # Regression: this window is clearly worse than the best window at this ratio.
+        if self.baseline is None or mean < self.baseline:
+            self.baseline = mean
+        elif self.ratio > self.min_ratio and mean > self.baseline * (
+            1.0 + self.regress_rel
         ):
-            self.stage += 1
-            self.steps_in_stage = 0
-            return True
-        return False
+            return self._change(-self.step_size, "down")
+
+        # Plateau: relative improvement over the previous window is too small.
+        if (
+            self.prev_mean is not None
+            and (self.prev_mean - mean) / self.prev_mean < self.plateau_rel
+        ):
+            self.plateau_count += 1
+        else:
+            self.plateau_count = 0
+        self.prev_mean = mean
+
+        if self.plateau_count >= self.plateau_patience and self.ratio < self.max_ratio:
+            return self._change(+self.step_size, "up")
+        return None
+
+    def _change(self, delta: float, direction: str) -> str | None:
+        new = round(min(max(self.ratio + delta, self.min_ratio), self.max_ratio), 6)
+        if new == self.ratio:
+            return None
+        self.ratio = new
+        self._reset_window_state()
+        return direction
 
     def state_dict(self) -> dict:
-        return {"stage": self.stage, "steps_in_stage": self.steps_in_stage}
+        return {
+            "ratio": self.ratio,
+            "losses": self.losses,
+            "prev_mean": self.prev_mean,
+            "baseline": self.baseline,
+            "plateau_count": self.plateau_count,
+        }
 
     def load_state_dict(self, state: dict) -> None:
-        self.stage = int(state["stage"])
-        self.steps_in_stage = int(state["steps_in_stage"])
+        self.ratio = float(state["ratio"])
+        self.losses = list(state["losses"])
+        self.prev_mean = state["prev_mean"]
+        self.baseline = state["baseline"]
+        self.plateau_count = int(state["plateau_count"])

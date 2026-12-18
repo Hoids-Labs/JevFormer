@@ -1,87 +1,89 @@
-import pytest
-import torch
-
-from decision_model.curriculum import Curriculum
-from decision_model.masking import sample_mask
+from decision_model.curriculum import AdaptiveCurriculum
 from decision_model.train import epoch_batches
 
-STAGES = [0.10, 0.25, 0.50, 0.75, 0.95, 1.0]
+WINDOW = 10
 
 
 def make(**kw):
-    args = {"stages": STAGES, "advance_threshold": 0.8, "max_steps_per_stage": 100}
+    args = {
+        "min_ratio": 0.10,
+        "max_ratio": 1.0,
+        "initial_ratio": 0.10,
+        "step_size": 0.05,
+        "window": WINDOW,
+        "plateau_rel": 0.01,
+        "plateau_patience": 2,
+        "regress_rel": 0.05,
+    }
     args.update(kw)
-    return Curriculum(**args)
+    return AdaptiveCurriculum(**args)
 
 
-def test_advances_when_threshold_reached():
+def feed(c, losses):
+    """Feed a sequence of per-step losses; return the list of events that fired."""
+    return [e for e in (c.update(x) for x in losses) if e is not None]
+
+
+def test_plateau_raises_ratio():
     c = make()
-    assert not c.maybe_advance(0.79)
-    assert c.stage == 0
-    assert c.maybe_advance(0.80)
-    assert c.stage == 1 and c.steps_in_stage == 0
+    events = feed(c, [2.0] * WINDOW * 3)  # three flat windows; patience = 2
+    assert events == ["up"]
+    assert abs(c.ratio - 0.15) < 1e-9
 
 
-def test_advances_on_step_cap_as_backstop():
-    c = make(max_steps_per_stage=3)
-    for _ in range(3):
-        c.step()
-    assert c.maybe_advance(0.0)
-    assert c.stage == 1
+def test_steadily_improving_loss_does_not_raise():
+    c = make()
+    losses = []
+    for w in range(6):
+        losses += [2.0 - 0.2 * w] * WINDOW  # each window is 10% better than the last
+    assert feed(c, losses) == []
+    assert c.ratio == 0.10
 
 
-def test_never_advances_past_final_stage():
-    c = make(stage=len(STAGES) - 1)
-    assert c.is_final
-    assert not c.maybe_advance(1.0)
-    assert c.stage == len(STAGES) - 1
+def test_regression_lowers_ratio():
+    c = make(initial_ratio=0.30)
+    events = feed(
+        c, [2.0] * WINDOW + [2.3] * WINDOW
+    )  # second window is 15% above baseline
+    assert events == ["down"]
+    assert abs(c.ratio - 0.25) < 1e-9
 
 
-def test_ratios_only_come_from_reached_stages():
-    c = make(stage=0)
-    assert {round(r, 4) for r in c.sample_ratios(200).tolist()} == {0.10}
-    c.stage = 2
-    assert {round(r, 4) for r in c.sample_ratios(500).tolist()} <= {0.10, 0.25, 0.50}
+def test_ratio_is_capped_at_max_and_floored_at_min():
+    c = make(initial_ratio=0.95, max_ratio=1.0, step_size=0.10)
+    feed(c, [2.0] * WINDOW * 5)
+    assert c.ratio == 1.0
+    assert feed(c, [2.0] * WINDOW * 5) == []  # no further raises at max
+
+    c = make(initial_ratio=0.10, min_ratio=0.10, step_size=0.10)
+    feed(c, [2.0] * WINDOW)
+    feed(c, [5.0] * WINDOW)  # regression at min ratio must not go lower
+    assert c.ratio == 0.10
 
 
-def test_earlier_stages_remain_in_the_mix():
-    c = make(stage=3)
-    seen = {round(r, 4) for r in c.sample_ratios(2000).tolist()}
-    assert {0.10, 0.25, 0.50, 0.75} <= seen
+def test_baseline_resets_after_change():
+    c = make()
+    feed(c, [2.0] * WINDOW * 3)  # triggers "up"
+    assert c.baseline is None and c.prev_mean is None and c.plateau_count == 0
+
+
+def test_sample_ratios_stay_within_reached_range():
+    c = make(initial_ratio=0.30)
+    r = c.sample_ratios(2000)
+    assert r.min() >= 0.10 and r.max() <= 0.30
+    assert r.min() < 0.12 and r.max() > 0.28  # both ends are reached
 
 
 def test_state_roundtrip():
     c = make()
-    c.stage, c.steps_in_stage = 3, 42
+    feed(c, [2.0] * WINDOW * 2 + [1.9] * 4)
     fresh = make()
     fresh.load_state_dict(c.state_dict())
-    assert (fresh.stage, fresh.steps_in_stage) == (3, 42)
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        [0.5, 0.25, 1.0],  # not increasing
-        [0.1, 0.5],  # does not end at 1.0
-        [0.0, 1.0],  # zero ratio
-    ],
-)
-def test_invalid_stages_rejected(bad):
-    with pytest.raises(ValueError):
-        make(stages=bad)
-
-
-def test_per_example_ratios_are_respected():
-    labels = torch.randint(1, 100, (4, 10))
-    ratios = torch.tensor([0.0, 0.5, 1.0, 0.2])
-    m = sample_mask(labels, ratios)
-    assert m.sum(1).tolist() == [1, 5, 10, 2]
+    assert fresh.state_dict() == c.state_dict()
 
 
 def test_epoch_batches_cover_each_index_once_and_are_reproducible():
     a = epoch_batches(23, epoch=0, batch_size=4, seed=7)
-    b = epoch_batches(23, epoch=0, batch_size=4, seed=7)
-    assert a == b
-    flat = [i for batch in a for i in batch]
-    assert sorted(flat) == list(range(23))
+    assert a == epoch_batches(23, epoch=0, batch_size=4, seed=7)
+    assert sorted(i for b in a for i in b) == list(range(23))
     assert epoch_batches(23, epoch=1, batch_size=4, seed=7) != a

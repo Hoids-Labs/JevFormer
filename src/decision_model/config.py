@@ -51,7 +51,7 @@ class SplitConfig(BaseModel):
 
 
 class CheckpointConfig(BaseModel):
-    root_dir: Path = Path(__file__).parent.parent / "checkpoints"
+    root_dir: Path = Path(__file__).parent / "checkpoints"
     experiment_name: str = "phase1_baseline"
     keep_last_steps: int = Field(default=3, ge=0)  # 0 = keep all
     save_every_steps: int = Field(default=1000, gt=0)
@@ -78,15 +78,22 @@ class TeacherConfig(BaseModel):
 
 
 class CurriculumConfig(BaseModel):
-    stages: list[float] = Field(
-        default_factory=lambda: [0.10, 0.25, 0.50, 0.75, 0.95, 1.0]
-    )
-    advance_threshold: float = Field(
-        default=0.80, gt=0.0, le=1.0
-    )  # masked-token accuracy
-    max_steps_per_stage: int = Field(
-        default=5000, gt=0
-    )  # backstop against getting stuck
+    min_ratio: float = Field(default=0.10, gt=0.0, le=1.0)
+    max_ratio: float = Field(default=1.0, gt=0.0, le=1.0)
+    initial_ratio: float = Field(default=0.10, gt=0.0, le=1.0)
+    step_size: float = Field(
+        default=0.05, gt=0.0, le=1.0
+    )  # use 0.10 for 0.1 -> 0.2 jumps
+    window: int = Field(default=200, gt=1)  # optimizer steps per loss window
+    plateau_rel: float = Field(
+        default=0.1, ge=0.0
+    )  # relative improvement below this = plateau
+    plateau_patience: int = Field(
+        default=2, ge=1
+    )  # consecutive plateau windows before raising
+    regress_rel: float = Field(
+        default=0.05, ge=0.0
+    )  # window mean this far above baseline = regression
 
 
 class TrainConfig(BaseModel):
